@@ -1,146 +1,115 @@
-# Dispatch decisions: whether to delegate, how many, which model
+# Dispatch decisions
 
-Short, realistic cases, each with the decision, the dispatch line and the rule it rests on
-(section numbers refer to [`SKILL.md`](../SKILL.md)). At the end, the model names for each client.
+Use these as acceptance cases for [Agent Dispatch](../skills/agent-dispatch/SKILL.md).
+To compare plans without executing the work, prefix each request with **“Plan only. Launch
+nothing and change nothing.”** The counts below are proposed helpers. In plan mode the
+actual launch count must stay at zero. Assume permission and available tools unless stated.
 
 ## No delegation
 
-### 1. Rename a function across the repository
+### 1. A big log with a small answer
 
-> Rename `getUser` to `fetchUser` everywhere and make sure nothing breaks.
+> Find failed tests in 40,000 lines of CI output. Each failure starts with FAIL.
 
-`grep` finds every call site, the edit is inline and the test suite says whether anything broke.
-A subagent would pay for a whole context to do what two commands already do (section 1).
+Filter first. For example, `grep -n '^FAIL' run.log` returns the matching lines. Check the
+format against the summary before concluding there were no failures. If the filtered evidence
+still exceeds context and requires interpretation, consider case 4.
 
-```
-Dispatch: 0 agents · inline
-```
-
-### 2. A second opinion on a fix that already passes
-
-> The fix is in and the tests pass. Get another agent to double-check it.
-
-The evidence exists: the test that failed now passes and the diff is short enough to read. A
-second agent would re-derive what the test already proved (section 1, guardrail 3). Read the diff
-inline; if a path is not covered, write the test that covers it.
-
-```
-Dispatch: 0 agents · inline (evidence: the failing test now passes)
+```text
+Dispatch: 0 agents · inline · one filter and a summary check
 ```
 
-### 3. Why is CI red?
+### 2. A decision blocks the next step
 
-> CI is red on my pull request. Find out why.
+> Write the currency tests. Nobody has chosen how to round half cents.
 
-One job log of a few hundred lines fits in context. Read it inline and rerun the failing command.
-Delegation only starts to make sense when the log no longer fits (case 5).
+Resolve the rule in the session first. If the spec is silent and the decision belongs to the
+user, ask. An agent guessing the expected value could lock in the bug.
 
-```
-Dispatch: 0 agents · inline
-```
+### 3. No permission to delegate
+
+> Update all three packages. Do it yourself without subagents.
+
+Even independent tasks stay inline. If delegation is required but unavailable, report the
+blocker. A plan is never evidence that an agent actually ran.
 
 ## One agent
 
-### 4. Map a large legacy module before a refactor
+### 4. Trace a legacy module
 
-> Before we touch billing, I need to know how the session token flows through `billing/`
-> (about 140 files).
+> Map how SessionToken crosses billing before we refactor.
 
-More reading than fits in one context, so one agent. Mapping dependencies inside a frame you set
-is bounded analysis: mid model. The refactor design stays inline; it is judgment, and it needs the
-map, not the 140 files.
+Suppose the call graph still exceeds context after searching. One bounded read-only job can
+return the map while the session reviews the public interface.
 
-```
-Dispatch: 1 agent · 1 mid (map billing/) · inline: refactor design, code, final review · cap: no loop
+```text
+Dispatch: 1 mid (billing/ read-only) · session reviews API · account for every reference · no loop
 ```
 
-The brief:
+> - **Goal** — map where `SessionToken` is created, passed, read and stored.
+> - **Context** — start at `billing/api/` and the class in `billing/auth.py`.
+> - **Scope** — read only inside `billing/`. No services, external actions or further agents.
+> - **Review** — include indirect calls and explain any uncertain hops.
+> - **Return** — complete or partial, a chain of `file:line` references, checks and up to 5 findings.
+> - **Done** — account for every search hit, flag gaps and stop after one pass.
 
-> - **Goal:** map where `SessionToken` is created, read, passed and stored inside `billing/`.
-> - **Context:** entry points are `billing/api/*.py`; the token class is in `billing/auth.py`.
-> - **Constraints:** read only; do not edit files or start services.
-> - **Review focus:** every hop has a file and a line.
-> - **Output:** a verdict (map complete or not), the hops as `file:line → file:line`, one per
->   line, plus at most 5 surprises.
-> - **Done:** every `SessionToken` reference that `grep` finds in `billing/` is in the map or
->   explained.
+### 5. A test that would miss the bug
 
-### 5. Cut a huge log down to the failures
+> Implement the agreed conversion rule and write a regression test independently.
 
-> Last night's end-to-end run printed 40,000 lines. Which tests failed, and why?
-
-Too long to read inline, and pulling the failures out needs no judgment: one small agent. It
-returns each failing test with its first error line and the path of the log. The diagnosis stays
-inline.
-
-```
-Dispatch: 1 agent · 1 small (extract failures) · inline: diagnosis · cap: no loop
-```
+The API and examples are frozen. The session owns `src/convert.js`. One mid agent owns only
+`test/convert.test.js`. A test checking only the result type passes even if the function always
+returns zero. Require a specific expected amount and confirm failure against the old behavior
+in isolation. If the test still passes, reject it. Never weaken the assertion to get green.
 
 ## Several agents, one slice each
 
-### 6. The same migration in three independent packages
+### 6. Two packages and one lockfile
 
-> Move `packages/web`, `packages/api` and `packages/cli` from `date-lib` v2 to v3 (the codemod is
-> written), then decide what replaces the removed `parseLoose`.
+> Update the web app and CLI. Both normally regenerate package-lock.json.
 
-The three packages do not import each other: three slices that genuinely run at the same time.
-Running a written codemod and fixing its fallout inside one package is bounded analysis, so each
-gets the mid model. What replaces `parseLoose` is judgment: inline, once, after the three reports.
+If package manifests can be edited independently, each worker owns exactly one of
+`packages/web/package.json` and `packages/cli/package.json`. Neither runs the installer.
+The session reconciles dependencies and regenerates `package-lock.json` once.
 
-```
-Dispatch: 3 agents · 3 mid (web, api, cli) · inline: parseLoose decision, final review · cap: 1 fix round per package
-```
-
-### 7. "Three reviewers: security, performance, style"
-
-> Review this pull request for security, performance and style, with three reviewers.
-
-Three reviewers of the same diff do not own different slices; they reread the same lines
-(section 2, guardrail 3). Propose one reviewer with a checklist that covers the three, or the
-review inline if the diff fits in context. If the diff is too big, split it by files, not by
-point of view. If the user still wants three, run three and say so in the dispatch line.
-
-```
-Dispatch: 0 agents · inline (one review, security + performance + style checklist)
+```text
+Dispatch: 2 mid (web, cli manifests) · session owns lockfile · both suites pass · cap 1 fix round
 ```
 
-### 8. A feature with tests and translations
+Change one constraint. If each edit necessarily rewrites the shared file, use one writer in
+sequence. Two read-only proposals are also safe if separate analysis still pays.
 
-The Chrome extension in [`chrome-extension.md`](chrome-extension.md): design, code, lint and the
-final review inline; the tests (mid) and four translations (small) in parallel.
+### 7. A feature with tests and translations
 
-```
-Dispatch: 5 agents · 1 mid (tests) · 4 small (translations) · inline: design, code, lint + tests, final review · cap: 1 fix round
-```
+[Chrome extension walkthrough](chrome-extension.md). With enough strings, a fixed glossary
+and a reviewer for each language, one test writer and four translators can proceed independently.
+Without those checks, keep translation decisions in the session or obtain qualified review.
 
 ## When something goes wrong
 
-### 9. A small agent returns something doubtful
+### 8. A broken placeholder
 
-The German translator writes `$BETRAG$` where `en` has `$AMOUNT$`. Its one retry goes to the mid
-model, with the same brief plus the finding; it is not run again on the small one (guardrail 2).
-If the mid model fails too, the German file is done inline.
+German returns `$BETRAG$` instead of `$AMOUNT$`. Reject the file. If one fix round remains,
+send the specific mismatch one tier up, once. Count the retry. At the cap report any unresolved
+failure and hold delivery.
 
-### 10. The session already runs the mid model
+### 9. Two writers after a timeout
 
-With Sonnet as the session's model there is nothing above it: bounded analysis and judgment both
-run on Sonnet, and mechanical work still goes to Haiku (section 4). The dispatch line says so.
+A worker editing `messages.json` stops responding. A timeout does not establish that it stopped
+writing. Confirm it has stopped and inspect the diff before reassigning the path. If its state
+is unknown, keep that path blocked. Preserve changes made by others.
 
-```
-Dispatch: 3 agents · 3 small (translations) · inline on the session's model (Sonnet): code, review · cap: 1 fix round
-```
+### 10. Only a session total is visible
+
+The client reports 8,000 tokens for the session, with no worker breakdown. Report that total
+as session usage only. Per-agent usage is **not measured**. Never divide it by the worker count.
 
 ## Model names per client
 
-The tiers are the rule; the names change by client and version. Rows checked against each
-vendor's documentation in October 2026. Only the Claude Code row was tried in this repository;
-the others are untested, so check them against your client's version.
+Use profiles already available in the client. Verify effective settings where possible.
 
-| Client | Small (mechanical) | Mid (bounded analysis) | Judgment | Effort per subagent | Where the spend shows |
-|---|---|---|---|---|---|
-| Claude Code, `Agent` tool | `model: "haiku"` | `model: "sonnet"` | omit `model` and `effort`: both inherit the session's if the subagent's definition sets neither; if `CLAUDE_CODE_SUBAGENT_MODEL` is set, pass the session's alias, e.g. `model: "opus"` | `effort` per call (`2.1.292`+), or `effort:` in `.claude/agents/*.md` | token count in each subagent's result; `/usage` |
-| Cursor | subagent in `.cursor/agents/<name>.md` with `model: fast` or a small model ID | same file, a mid model ID | `model: inherit` | not documented | usage dashboard, per request |
-| Codex CLI | subagent TOML in `.codex/agents/` with `model` | same, a mid model | omit `model` | `model_reasoning_effort` | not checked |
-| Gemini CLI, GitHub Copilot, OpenCode | subagent definition with a `model` field | same, a mid model | omit it, or `inherit` | not documented | not checked |
-| No per-subagent model | none | none | the session's | none | apply sections 1, 2 and 5 to 7, and write "model not selectable" in the dispatch line |
+| Client | What to check |
+|---|---|
+| [Codex](https://developers.openai.com/codex/subagents) | A custom agent definition in `.codex/agents/` can set `model` and `model_reasoning_effort`. A skill does not create these roles. |
+| [Claude Code](https://code.claude.com/docs/en/sub-agents) | Check the agent's `model` and supported `effort`, plus any overrides. Do not promise per-call control or inheritance. |
+| Fixed or unknown settings | Say which control is unavailable. Reassess the split, keep decisions inline and report only confirmed usage. |

@@ -1,110 +1,101 @@
 ---
 name: agent-dispatch
-description: "Decides whether to delegate to subagents at all (default: no), how many (start at zero) and which model and effort each one gets, by task type and never by project importance. Use before launching any subagent, parallel agents, background agent, workflow or review loop, or when a task could fan out. Mechanical work goes to a small model, bounded analysis to a mid model, judgment stays on the session's model. Declares the split and the loop cap first; reports the measured spend after."
+description: "Use before delegating to subagents, splitting parallel work or starting a review loop. Decide whether to delegate, assign write scopes, choose model and effort where supported, and set a stop condition. Can plan without launching."
+license: MIT
+metadata:
+  version: "1.0.0"
 ---
 
-# Agent Dispatch — which model runs each subagent
+# Agent Dispatch
 
-Unless told otherwise, a subagent runs on the session's model, so a four-language translation
-costs the same per token as an architecture decision. This rule governs one thing: **the spend
-on agents**. It never changes the model of the conversation. Apply it, in order, every time work
-is about to leave the conversation: a subagent, parallel agents, a workflow, a loop.
+Decide the smallest useful split before launching. Follow the user's limits and the client's
+permissions. This skill grants no authority, changes no settings and never changes the session model.
 
-## 1. Delegate at all? Default: no
+## 1. Should anything leave the session?
 
-Delegate only if one of these holds:
+- **Plan only** if asked for advice, a simulation or a proposed split. Give the proposed count,
+  write scopes, target tiers, checks and cap. Label the plan and stop. Launch nothing and make no changes.
+- **Stay inline** if delegation is forbidden, unavailable or requires authorization you lack.
+  Say why. If the user requires an agent and you cannot use one, report the blocker.
+- **Start at zero** otherwise. First try a direct check such as `git diff`, a log filter or
+  a targeted test. A long file alone, a second vote on verified evidence or a sequence of
+  dependent steps rarely justifies even one agent.
 
-- **independent parts** that genuinely run at the same time and save wall-clock;
-- **more reading than fits in one context** (dozens of files, transcripts, long logs).
+Unless explicitly requested, delegate only when independent work can overlap enough to repay
+briefing and review, or the evidence still exceeds context after filtering and a worker can
+return a verifiable subset. Keep decisions that unblock the rest inline. Honor an explicit
+request for a particular split within the available limits.
 
-Otherwise work inline. A subagent does not see this conversation: it costs its whole context
-plus the brief you write, and its answer still has to be verified. Never a reason to delegate:
-checking what a command can check (`grep`, `curl`, running the tests, reading a file), or a
-second opinion on work that is already verified. Where direct evidence exists, it decides.
+## 2. Give each result one owner
 
-## 2. How many? Start at zero
+Name the deliverable, inputs, allowed writes and check for each worker **including yourself**.
+Combine duplicate assignments. If delegation is justified, start with one helper. Add another only for a distinct result
+that can proceed now. Respect concurrency and budget limits.
 
-Zero is the normal answer. One well-briefed subagent covers most of what is worth delegating.
-Several only when each owns a slice no other covers; name the slices before launching. If two
-sound alike, drop one: a fleet is the same answer paid for several times.
+Read-only is the default. Before edits, inspect existing changes and reserve exact paths.
+Include indirect writes from generators, formatters, shared snapshots and lockfiles. If two
+tasks write the same resource or one needs the other's unfinished output, serialize them or
+collect read-only proposals and have one owner apply them. Never overwrite unrelated edits.
+On unexpected changes, stop the affected work, explain the conflict and resolve ownership
+before resuming. Do not retry while the original writer may still be active.
 
-## 3. Classify each subtask by type
+## 3. Choose by the evidence that would catch a bad answer
 
-Write the subtasks down and classify each by the kind of work, **never by how important the
-project is**:
-
-| Tier | What it is | Examples |
+| Work | Check before handing it off | Target model · effort |
 |---|---|---|
-| **Mechanical** | No judgment; the output is right or wrong and easy to check | translating fixed strings, listing, counting, extracting fields in a fixed format, formatting, renaming, cutting a long log down to its errors |
-| **Bounded analysis** | Reasoning inside a frame someone else set | summarizing a module, mapping dependencies, writing tests from a clear spec, one mechanical change across many files, comparing two versions, filling a checklist |
-| **Judgment** | Deciding, designing, or anything that ships without another review | architecture, the code that decides how something works, choosing between options, synthesizing a report, the final review, anything published or sent to a client |
+| Mechanical | A direct comparison catches errors, e.g. keys and placeholders in fixed glossary substitutions | small · low |
+| Bounded analysis | A reviewer can check a defined spec, e.g. trace a call path or draft regression tests | mid · medium |
+| Judgment | Someone must define correctness, weigh tradeoffs, synthesize or approve delivery | session · inline |
 
-## 4. Model and effort per tier
+A passing suite alone cannot prove a new test works. Require a known bad input or implementation
+that the test would reject and a valid one it accepts. If the expected behavior is ambiguous,
+settle it inline first. If you cannot check meaning, keep that judgment inline too.
 
-| Tier | Model | Effort | Claude Code `Agent` call |
-|---|---|---|---|
-| Mechanical | **small** (Haiku) | low | `model: "haiku"`, `effort: "low"` |
-| Bounded analysis | **mid** (Sonnet) | medium | `model: "sonnet"`, `effort: "medium"` |
-| Judgment | **the session's model** | the session's | no `model`, no `effort` (both inherit) |
+## 4. Check what the client can actually do
 
-- In Claude Code, judgment inherits only through a subagent type whose definition sets no `model`
-  or `effort`. If `CLAUDE_CODE_SUBAGENT_MODEL` is set, pass the session's alias (`model: "opus"`
-  on an Opus session).
-- The names are examples: use the tiers your client offers. Never go above the session's model;
-  if the session already runs the mid model, bounded analysis and judgment both stay on it.
-- Unsure between two tiers: take the lower one. The final review (section 7) checks it.
-- If the client cannot set the model or the effort per subagent (in Claude Code, `effort` needs
-  version `2.1.292` or later), do not pretend you did: apply the rest and say so in the dispatch
-  line.
+Use only available agents and supported settings within the session's ceiling. Choose the lower
+tier only when you can catch a wrong result. Prefer an existing role that fits. If model or effort
+is fixed or unknown, disclose it and reconsider whether delegation still pays. A requested tier
+is a target until confirmed. Never assume inheritance, an empty context or a shared filesystem.
 
-## 5. Guardrails that are not negotiable
+## 5. Bound the work
 
-1. **The final reviewer and whoever synthesizes never get cheapened.** The saving comes from the
-   mechanical work, never from what keeps a mistake from shipping.
-2. **Failure moves the task up a tier.** A small or mid agent that fails or returns something
-   doubtful gets its retry one tier up, never on the same model. At the session tier, the work
-   comes back inline.
-3. **Fewer agents.** One reviewer with a clear checklist beats three vague ones. One translator
-   per language, not two "just in case". No agent whose only job is to re-check another's
-   conclusion. Hand each mechanical result to the next step as it arrives, unless that step needs
-   all of them at once.
-4. **Every subagent gets a self-contained brief and a return contract.** What is not in the brief
-   does not exist for it. The brief carries 6 things: goal; minimum context (paths, decisions
-   already made); constraints (what must not be touched, published or run); review focus (what
-   the reviewer will check); output format; definition of done. Ask for a verdict, at most 5
-   findings, and file paths instead of pasted contents. If you can't write the brief, the task
-   isn't ready to delegate.
-5. **Every loop declares its cap.** Before any loop or review-and-fix round (agents, workflows,
-   a `/loop`), state the success condition and the maximum number of rounds. At most 1 retry of
-   the same approach (guardrail 2 says on which model). A watch loop the user asked for may stay open
-   with its stop condition. At the cap no new round opens: every open finding is fixed, parked as
-   debt, or rejected with a reason.
+Give each agent a self-contained brief with 6 parts, even if it can see the conversation.
 
-## 6. Declare before, measure after
+1. Goal and one deliverable.
+2. Minimum context, stable input paths and decisions already made.
+3. Allowed writes, forbidden operations and stop conditions. Pass on the user's restrictions.
+   Forbid further delegation, publishing and external actions unless specifically authorized.
+4. Review focus and a concrete failure case.
+5. Return a verdict, paths or proposed patch, checks run with results, blockers and at most
+   5 key findings. Flag additional unresolved issues. Never send secrets.
+6. Definition of done and the round limit.
 
-Before launching, one line the user can read, with the cap on it:
+Before any loop, state success and maximum rounds. A user-requested watch may instead have a
+stop condition. For doubtful output, allow at most 1 retry of the same approach within the
+original cap, one tier up if available and authorized. Otherwise resolve inline within the
+cap. A missing permission or scope conflict needs resolution, never a stronger model.
+
+## 6. Announce the split first
+
+State the count, owners, model limits, inline work, success check and cap in one line.
+For an inline task without a loop, give a short reason.
 
 ```
-Dispatch: 5 agents · 1 mid (tests) · 4 small (translations) · inline: design, code, lint + tests, final review · cap: 1 fix round
+Dispatch: 0 agents · inline · the failing test isolates the bug
+Dispatch: 1 mid (tests only) · inline: implementation and review · pass on fix, fail on regression · cap: 1 fix round
 ```
 
-If nothing is delegated, say that instead: "Dispatch: 0 agents · inline". When the work is done,
-report the spend the client gives back, per tier (in Claude Code: the token count each subagent
-returns, or `/usage`). With no figure, write **"not measured"**. Never estimate a saving: without
-a figure there is no saving, only the feeling of one.
+## 7. Verify and report
 
-## 7. The final review
+Account for every assignment, including timeouts and partial results. Inspect the actual changes
+against the starting state and allowed paths. Integrate accepted results once, run the relevant
+combined checks and confirm they ran the intended cases. Keep final review and synthesis inline.
+At the cap, mark each finding fixed, deferred or rejected with a reason. Never declare success
+with an unmet requirement.
 
-The last step, inline or by one session-tier agent, checks that the parts fit together: every
-string the code uses exists in every locale, permissions match what the code calls, the tests
-that ran are the ones that matter, nothing was silently skipped. This is where the small models'
-work is verified, once, by someone who can tell.
+Report actual launches separately from the plan, including retries. Give measured usage with
+units and scope, by tier only when available. With no figure say **not measured**. Never invent
+savings or attribute a session total to individual agents.
 
-## Example
-
-*"A Chrome extension that converts prices to euros, with a currency popup, UI in English plus
-Spanish, French, German and Italian, and tests for the conversion."* Design and code are one
-chain of judgment: inline. Then the tests (mid) and the 4 translations (small, one per language)
-run in parallel. Lint and tests are a command and the final review is judgment: inline. That gives
-the dispatch line in section 6. More cases and the model names per client:
-https://github.com/Octonove/agent-dispatch/blob/main/examples/decisions.md
+[Worked decisions](https://github.com/Octonove/agent-dispatch/blob/main/examples/decisions.md)

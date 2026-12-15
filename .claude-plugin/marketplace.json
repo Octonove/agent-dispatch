@@ -5,20 +5,20 @@
     "url": "https://github.com/Octonove"
   },
   "metadata": {
-    "description": "Decides whether to delegate to subagents, how many, and which model and effort each one gets."
+    "description": "Plan subagent work, separate write scopes and verify results."
   },
   "plugins": [
     {
       "name": "agent-dispatch",
       "source": "./",
-      "description": "Decides whether to delegate to subagents, how many, and which model and effort each one gets. English.",
+      "description": "Plan subagent work, separate write scopes and verify results. English.",
       "category": "productivity",
       "keywords": ["subagents", "delegation", "model-routing", "cost"]
     },
     {
       "name": "agent-dispatch-es",
       "source": "./es",
-      "description": "Decide si delegar en subagentes, cuántos y qué modelo y esfuerzo lleva cada uno. Español.",
+      "description": "Decide si delegar, separa las rutas de escritura y verifica los resultados. Español.",
       "category": "productivity",
       "keywords": ["subagentes", "delegación", "modelos", "coste"]
     }

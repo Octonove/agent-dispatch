@@ -1,106 +1,72 @@
-# Worked example: a small Chrome extension, dispatched
+# A Chrome extension in five independent pieces
 
-This is the example the skill uses, step by step: which subtasks stay inline and why, which ones
-are delegated and to which model, what each delegated agent is told, and what the final review
-checks. The number of agents is the plan's; the token spend is whatever your client reports for
-your run. The skill never fills it in for you.
+> Highlight prices and convert them to euros. Add a currency picker, conversion tests and
+> translations from English into Spanish, French, German and Italian.
 
-## The prompt
+This is an illustrative plan. Assume a large catalog of fixed phrases, an approved glossary,
+available model tiers and permission to delegate. For ten labels, the session could finish
+before the helpers even got their briefs.
 
-> Build a small Chrome extension that highlights prices on any page and converts them to euros.
-> Popup with a currency selector. UI in English, translated into Spanish, French, German and
-> Italian. Tests for the conversion.
+![Illustrated split](../docs/example-chrome-extension.png)
 
-## Step 1 — delegate at all?
+## First, freeze the inputs
 
-Partly. Design and code are one chain: the code depends on the design and both are judgment, so
-they stay inline on the session's model. Once the code exists, five parts are independent and can
-run at the same time: the conversion tests and the four translations. Lint and tests are a
-command, and the session runs it itself: a command that checks something is never a reason to
-delegate.
+The session chooses the interface, implements the extension and prepares the English catalog.
+For this example, the spec defines a numeric amount, an explicit rate in euros per source unit
+and a result rounded to cents. Our fixture uses 0.80 EUR per USD. Unknown currencies throw.
+All helpers read stable inputs. The session checks for existing edits before assigning paths.
 
-## Step 2 — how many?
+## Declare the split
 
-Five, one slice each: one test file and one locale per translator. No second reviewer and no
-translator "just in case".
+```text
+Dispatch: 1 mid (conversion tests) + 4 small (one locale each) · session owns code and review · regression caught, catalogs match · cap 1 fix round
+```
 
-## Step 3 — the split, classified by type
-
-| # | Subtask | Type | Where it runs | Why |
-|---|---|---|---|---|
-| 1 | Design: manifest v3, file layout, permissions (`activeTab`, `storage`), how the content script and the popup share the selected currency | judgment | inline | every later decision depends on it |
-| 2 | Code: content script (find prices, wrap them), popup (selector, saves to `chrome.storage`), service worker, `convert.js` | judgment | inline | code that decides how the thing works |
-| 3 | `test/convert.test.js` from the spec of `convert.js` | bounded analysis | 1 agent | the frame is set; it runs while the translations run |
-| 4–7 | Translate `_locales/en/messages.json` into ES, FR, DE, IT | mechanical | 4 agents, one per language | fixed strings, output easy to check |
-| 8 | Validate `manifest.json`, run `npm run lint` and `npm test` | mechanical | inline | a command checks it and the output is short |
-| 9 | Final review: locales complete, permissions match the code, tests green, nothing skipped | judgment | inline | it ships after this |
-
-## Step 4 — model and effort
-
-| Subtasks | Model · effort | Claude Code `Agent` call |
+| Owner | Only allowed output | Target effort |
 |---|---|---|
-| 1, 2, 8, 9 | session's model, inline | none |
-| 3 | mid · medium | `model: "sonnet"`, `effort: "medium"` |
-| 4–7 | small · low | `model: "haiku"`, `effort: "low"` |
+| Test writer | `test/convert.test.js` | medium |
+| Spanish | `_locales/es/messages.json` | low |
+| French | `_locales/fr/messages.json` | low |
+| German | `_locales/de/messages.json` | low |
+| Italian | `_locales/it/messages.json` | low |
 
-## Step 5 — guardrails and cap
+## Brief for each translator
 
-- One fix round after the final review. A finding still open after it is parked as debt or
-  rejected with a reason; no second round opens.
-- A translator that breaks a placeholder gets its one retry on the mid model, not another run on
-  the small one. If that fails too, the locale is done inline.
+Substitute the assigned language and path. Send these shared limits with **every** brief,
+including the test writer's. No dependency changes, global formatting, further delegation,
+publication or external calls. Stop on competing edits. One pass, then return to the session.
 
-## Step 6 — the declaration, before launching
+> - **Goal** — produce the French catalog.
+> - **Inputs** — `_locales/en/messages.json` and the approved French glossary supplied with this brief.
+> - **Writes** — only `_locales/fr/messages.json`. Edit message values alone.
+> - **Review** — preserve keys and placeholder counts. Never translate `$AMOUNT$`.
+> - **Return** — done or blocked, path, checks and up to 5 uncertain entries.
+> - **Done** — valid JSON, matching structure and glossary. Flag missing translations.
 
-```
-Dispatch: 5 agents · 1 mid (tests) · 4 small (translations) · inline: design, code, lint + tests, final review · cap: 1 fix round
-```
+## Brief for the test writer
 
-## What each delegated agent is told
+> - **Goal** — test `convert(amount, from, to, rates)` exported by `src/convert.js`.
+> - **Inputs** — rates give euros per unit. For `{USD: 0.80, EUR: 1}`, USD 10 yields EUR 8.
+> - **Writes** — only `test/convert.test.js`. Leave source and test configuration untouched.
+> - **Review** — cover zero, rounding (USD 1.23 gives EUR 0.98) and an unknown currency throwing.
+> - **Return** — verdict, path, checks run, cases and up to 5 failures with line numbers.
+> - **Done** — the test runner discovers the file and assertions check exact results. Report failures.
 
-Every subagent starts with an empty context. Its brief carries the six things the skill asks for:
-goal, context, constraints, review focus, output and definition of done.
+## Acceptance checks in the session
 
-**Translator (small, ×4; French shown)**
+1. Compare each diff to its assigned path. Reject extra writes and resolve conflicts before integrating.
+2. Run the new test against an isolated faulty conversion that returns the original amount.
+   The USD 10 case must fail with 10 instead of 8. Confirm it passes on the real implementation.
+3. Parse every catalog. Compare keys and placeholder counts per message. Review the wording too.
+4. Check manifest permissions against actual calls, run `npm run lint` and `npm test` and verify
+   the intended tests ran. If a placeholder broke, allow one targeted retry a tier up inside the cap.
 
-> - **Goal:** translate the values of `_locales/en/messages.json` into French.
-> - **Context:** UI strings of a Chrome extension; the code reads them by key, and placeholders like
->   `$AMOUNT$` are filled at run time.
-> - **Constraints:** do not change keys, placeholders or the JSON shape; write only
->   `_locales/fr/messages.json`.
-> - **Review focus:** the reviewer will compare the key set and the placeholders with `en`.
-> - **Output:** a verdict (done or blocked), the path you wrote, the number of keys, and at most 5
->   strings you were unsure about.
-> - **Done:** the file parses as JSON and has exactly the keys of `en`.
+## Close the run
 
-**Tests from the spec (mid)**
+For a hypothetical run with five successful jobs and no usage data, the report could read
 
-> - **Goal:** write `test/convert.test.js` for `src/convert.js`.
-> - **Context:** `convert(amount, from, to, rates)`. Amounts may carry thousands separators and a
->   decimal comma or point; the result is rounded to 2 decimals; an unknown currency throws.
-> - **Constraints:** do not edit `src/` and do not add dependencies.
-> - **Review focus:** one test per rule plus two edge cases; no test that just restates the code.
-> - **Output:** a verdict (all pass, or how many fail), the path, and the list of cases, one line
->   each; at most 5 failing tests, with file and line.
-> - **Done:** `npm test` runs the file; failing tests are reported, not fixed.
-
-## Step 7 — the final review, inline
-
-Every key in `_locales/en/messages.json` exists in `es`, `fr`, `de` and `it` with the same
-placeholders; every permission in `manifest.json` is used by the code and nothing the code calls
-is missing one; the tests that ran are the ones in `test/`; nothing was skipped. The result is a
-verdict (pass or fail), at most 5 findings with file and line, and one next action. This is where
-the five agents' work is verified, once, by someone who can tell a missing key from a bad
-translation.
-
-## After the run — measure
-
-Report the spend per tier as the client gives it back. In Claude Code each subagent's result
-carries its token count, and `/usage` shows usage by model. With no figure, write
-"not measured":
-
-```
-Spend: 1 mid · 4 small — tokens as the client reports them, or "not measured"
+```text
+5 launched · 0 retries · regression caught · 4 catalogs checked · lint and tests passed · usage not measured
 ```
 
-The plan promises no saving. The line after the run is the only number that counts.
+If any check is missing, name it and keep the result pending. [More failure cases](decisions.md).

@@ -1,11 +1,12 @@
 {
   "name": "agent-dispatch-es",
-  "description": "Decide si delegar en subagentes, cuántos y qué modelo y esfuerzo lleva cada uno.",
+  "version": "1.0.0",
+  "description": "Decide si delegar, separa las rutas de escritura y verifica los resultados. Español.",
   "author": {
     "name": "Octonove",
     "url": "https://github.com/Octonove"
   },
-  "homepage": "https://github.com/Octonove/agent-dispatch",
+  "homepage": "https://invokard.com/es/tools/agent-dispatch",
   "repository": "https://github.com/Octonove/agent-dispatch",
   "license": "MIT",
   "keywords": ["subagentes", "delegación", "modelos", "coste"]

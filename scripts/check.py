@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Repository checks for agent-dispatch. Run from anywhere: python3 scripts/check.py
 
-1. Frontmatter: SKILL.md and es/SKILL.md are valid YAML with a valid name and description.
+1. Frontmatter: each packaged skill has a valid name, description and version.
 2. EN/ES parity: every English doc has a Spanish twin with the same structure (headings,
    tables, lists, code blocks). For SKILL.md also the same numbered headings, inline code
    and numbers (in prose and in code blocks) in each section, so a rule changed in one
@@ -9,8 +9,8 @@
 3. Links: every relative link, image, anchor and absolute link into this repository resolves
    (Markdown, HTML and the URLs inside code blocks, such as the install commands).
 4. Length: SKILL.md stays under the word limit, so loading it does not eat the context.
-5. Plugin: the Claude Code marketplace and plugin manifests parse, names match, and each
-   plugin loads its root SKILL.md (no skills/ folder or 'skills' key that would hide it).
+5. Distribution: each marketplace entry exposes one named skill under skills/, with matching
+   manifest, download, version, install commands and project paths in the README.
 
 Needs Python 3.9+ and PyYAML. Exits 1 on any error.
 """
@@ -27,8 +27,8 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "Octonove/agent-dispatch"
 
-SKILL_EN = "SKILL.md"
-SKILL_ES = "es/SKILL.md"
+SKILL_EN = "skills/agent-dispatch/SKILL.md"
+SKILL_ES = "es/skills/agent-dispatch-es/SKILL.md"
 # Whole file, frontmatter included. Measured on the Spanish version, the longer one.
 MAX_SKILL_WORDS = 1300
 # Agent Skills spec (agentskills.io): name and description limits, allowed keys.
@@ -144,7 +144,12 @@ def numbers(text: str) -> Counter:
 # --- 1. Frontmatter --------------------------------------------------------------------
 
 def check_frontmatter(rel: str) -> dict | None:
-    raw, _ = split_frontmatter(read(rel))
+    if not (ROOT / rel).is_file():
+        error(rel, "missing skill")
+        return None
+    raw, body = split_frontmatter(read(rel))
+    if not body.strip():
+        error(rel, "empty skill body")
     if raw is None:
         error(rel, "no YAML frontmatter: the file must start with '---' and close it with '---'")
         return None
@@ -156,7 +161,7 @@ def check_frontmatter(rel: str) -> dict | None:
     if not isinstance(data, dict):
         error(rel, "frontmatter must be a YAML mapping")
         return None
-    unknown = set(data) - ALLOWED_KEYS
+    unknown = set(map(str, data)) - ALLOWED_KEYS
     if unknown:
         error(rel, f"unknown frontmatter keys {sorted(unknown)}; allowed: {sorted(ALLOWED_KEYS)}")
     name, desc = data.get("name"), data.get("description")
@@ -183,7 +188,7 @@ def doc_pairs() -> list[tuple[str, str]]:
         if path.name.endswith(".es.md"):
             continue
         twin = path.with_name(path.name[:-3] + ".es.md")
-        rel, rel_twin = str(path.relative_to(ROOT)), str(twin.relative_to(ROOT))
+        rel, rel_twin = path.relative_to(ROOT).as_posix(), twin.relative_to(ROOT).as_posix()
         if twin.exists():
             pairs.append((rel, rel_twin))
         else:
@@ -193,7 +198,7 @@ def doc_pairs() -> list[tuple[str, str]]:
             continue
         en = twin.with_name(twin.name[: -len(".es.md")] + ".md")
         if not en.exists():
-            error(str(twin.relative_to(ROOT)), f"no English twin: {en.relative_to(ROOT)}")
+            error(twin.relative_to(ROOT).as_posix(), f"no English twin: {en.relative_to(ROOT)}")
     return pairs
 
 
@@ -266,7 +271,7 @@ def check_target(rel: str, target: str) -> None:
     if not dest.exists():
         error(rel, f"broken link: {target}")
         return
-    if anchor and dest.suffix == ".md" and anchor not in anchors(str(dest.resolve().relative_to(ROOT))):
+    if anchor and dest.suffix == ".md" and anchor not in anchors(dest.resolve().relative_to(ROOT).as_posix()):
         error(rel, f"broken anchor: {target}")
 
 
@@ -300,63 +305,104 @@ def load_json(rel: str) -> dict | None:
     return data
 
 
-def check_plugins() -> int:
-    """Each language ships as a plugin whose root holds the skill: Claude Code loads a plugin
-    with SKILL.md at its root, no skills/ folder and no 'skills' key as a single skill."""
+def check_plugins(versions: dict[str, str]) -> int:
     market_rel = ".claude-plugin/marketplace.json"
-    if not (ROOT / market_rel).exists():
-        error(market_rel, "missing")
-        return 0
     market = load_json(market_rel)
     if market is None:
         return 0
-    for key in ("name", "owner", "plugins"):
-        if key not in market:
-            error(market_rel, f"missing '{key}'")
-    plugins = market.get("plugins") or []
-    shipped = set()
+    if market.get("name") != "agent-dispatch" or not market.get("owner"):
+        error(market_rel, "expected marketplace agent-dispatch with an owner")
+    plugins = market.get("plugins")
+    if not isinstance(plugins, list):
+        error(market_rel, "expected a plugins array")
+        return 0
+
+    expected = {"agent-dispatch": ("./", SKILL_EN, "README.md"),
+                "agent-dispatch-es": ("./es", SKILL_ES, "README.es.md")}
     for entry in plugins:
-        name, source = entry.get("name"), entry.get("source")
-        if not isinstance(source, str) or not source.startswith("./"):
-            error(market_rel, f"plugin {name!r}: expected a relative source such as './es'")
+        name = entry.get("name") if isinstance(entry, dict) else None
+        if not isinstance(name, str) or name not in expected:
+            error(market_rel, f"unknown or duplicate plugin {name!r}")
             continue
-        base = (ROOT / source).resolve()
-        if not base.is_dir():
-            error(market_rel, f"plugin {name!r}: source {source} is not a folder")
-            continue
-        manifest_rel = str((base / ".claude-plugin" / "plugin.json").relative_to(ROOT))
-        manifest = load_json(manifest_rel) if (ROOT / manifest_rel).exists() else None
+        source, rel, readme = expected.pop(name)
+        if entry.get("source") != source:
+            error(market_rel, f"{name} must load from {source}")
+        base = ROOT / source
+        manifest_rel = (base / ".claude-plugin/plugin.json").relative_to(ROOT).as_posix()
+        manifest = load_json(manifest_rel)
         if manifest is None:
-            error(manifest_rel, f"missing or invalid manifest for plugin {name!r}")
             continue
-        if manifest.get("name") != name:
-            error(manifest_rel, f"name {manifest.get('name')!r} differs from the marketplace entry {name!r}")
-        if "skills" in manifest or (base / "skills").exists():
-            error(manifest_rel, "a skills/ folder or a 'skills' key stops the root SKILL.md from loading")
-        skill_rel = str((base / "SKILL.md").relative_to(ROOT))
-        if not (base / "SKILL.md").exists():
-            error(manifest_rel, f"plugin {name!r} has no SKILL.md at its root")
-        shipped.add(skill_rel)
-    for rel in (SKILL_EN, SKILL_ES):
-        if rel not in shipped:
-            error(market_rel, f"no plugin ships {rel}")
+        if manifest.get("name") != name or manifest.get("license") != "MIT":
+            error(manifest_rel, f"expected {name} with MIT license")
+        if "version" in entry and entry["version"] != versions[rel]:
+            error(market_rel, f"version must match {rel}")
+        if manifest.get("version") != versions[rel]:
+            error(manifest_rel, f"version must match {rel}")
+        if "skills" in entry or "skills" in manifest:
+            error(manifest_rel, "use the default skills/ scan without overrides")
+        shipped = [p.relative_to(ROOT).as_posix() for p in (base / "skills").rglob("SKILL.md")]
+        if shipped != [rel] or Path(rel).parent.name != name:
+            error(manifest_rel, f"expected only skills/{name}/SKILL.md, found {shipped}")
+
+        download = (base / "SKILL.md").relative_to(ROOT).as_posix()
+        if not (ROOT / download).is_file() or read(download) != read(rel):
+            error(download, f"single-file download must match {rel}")
+
+        if not (ROOT / readme).is_file():
+            error(readme, "missing README")
+            continue
+        doc = read(readme)
+        commands = [line.strip() for sec in sections(doc) for line in sec["code_text"]]
+        for cmd in (
+            f"$skill-installer install https://github.com/{REPO}/tree/main/{Path(rel).parent.as_posix()}",
+            f"codex plugin marketplace add {REPO}", f"codex plugin add {name}@agent-dispatch",
+            f"/plugin marketplace add {REPO}", f"/plugin install {name}@agent-dispatch",
+        ):
+            if cmd not in commands:
+                error(readme, f"missing install command: {cmd}")
+        required = [
+            f"`/{name}:{name} ", f"`${name} ", f"`/{name}`",
+            f"https://raw.githubusercontent.com/{REPO}/main/{download}",
+        ]
+        for client in (".agents", ".claude", ".cursor"):
+            for prefix in ("", "~/"):
+                required.append(f"`{prefix}{client}/skills/{name}/SKILL.md`")
+        for example in required:
+            if example not in doc:
+                error(readme, f"missing install or invocation example: {example}")
+
+    for name in expected:
+        error(market_rel, f"missing plugin {name}")
     return len(plugins)
 
 
 # --- main ------------------------------------------------------------------------------
 
 def main() -> int:
-    fm_en, fm_es = check_frontmatter(SKILL_EN), check_frontmatter(SKILL_ES)
-    if fm_en and fm_es and fm_en.get("name") != fm_es.get("name"):
-        error(SKILL_ES, f"name {fm_es.get('name')!r} differs from {SKILL_EN} ({fm_en.get('name')!r})")
-    print("frontmatter  SKILL.md, es/SKILL.md")
+    versions = {}
+    for rel in (SKILL_EN, SKILL_ES):
+        fm = check_frontmatter(rel)
+        if fm is None:
+            for line in errors:
+                print(line, file=sys.stderr)
+            return 1
+        if fm.get("name") != Path(rel).parent.name or fm.get("license") != "MIT":
+            error(rel, "name must match its folder and license must be MIT")
+        metadata = fm.get("metadata")
+        version = metadata.get("version") if isinstance(metadata, dict) else None
+        if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+            error(rel, "metadata.version must be a quoted major.minor.patch")
+        versions[rel] = version
+    if versions[SKILL_EN] != versions[SKILL_ES]:
+        error(SKILL_ES, "both editions must ship the same version")
+    print(f"frontmatter  {SKILL_EN}, {SKILL_ES} ({versions[SKILL_EN]})")
 
     pairs = doc_pairs()
     for en, es in pairs:
         check_parity(en, es, strict=(en == SKILL_EN))
     print(f"parity       {len(pairs)} EN/ES pairs: " + ", ".join(en for en, _ in pairs))
 
-    files = sorted(str(p.relative_to(ROOT)) for p in ROOT.rglob("*.md") if ".git" not in p.parts)
+    files = sorted(p.relative_to(ROOT).as_posix() for p in ROOT.rglob("*.md") if ".git" not in p.parts)
     links = sum(check_links(rel) for rel in files)
     print(f"links        {links} links checked in {len(files)} Markdown files")
 
@@ -366,7 +412,7 @@ def main() -> int:
             error(rel, f"{words} words; the limit is {MAX_SKILL_WORDS}. Move examples out of the skill.")
         print(f"length       {rel}: {words} words (limit {MAX_SKILL_WORDS})")
 
-    print(f"plugins      {check_plugins()} plugins in .claude-plugin/marketplace.json")
+    print(f"plugins      {check_plugins(versions)} plugins in .claude-plugin/marketplace.json")
 
     if errors:
         print(f"\n{len(errors)} error(s):", file=sys.stderr)

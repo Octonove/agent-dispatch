@@ -1,154 +1,116 @@
-# Decisiones de despacho: si delegar, cuántos, qué modelo
+# Decisiones de reparto
 
-Casos breves y realistas, cada uno con la decisión, la línea de despacho y la regla en la que se
-apoya (los números de sección son los de [`es/SKILL.md`](../es/SKILL.md)). Al final, los nombres
-de modelo de cada cliente.
+Usa estos casos para comprobar [Agent Dispatch](../es/skills/agent-dispatch-es/SKILL.md).
+Para comparar propuestas sin ejecutar el trabajo, antepón **«Solo plan. No lances nada ni hagas
+cambios»** a cada petición. Las cifras indican ayudantes propuestos. En modo plan el número
+real de lanzamientos debe ser cero. Salvo indicación contraria, se presuponen permisos y herramientas.
 
 ## Sin delegar
 
-### 1. Renombrar una función en todo el repositorio
+### 1. Un registro enorme con una respuesta corta
 
-> Renombra `getUser` a `fetchUser` en todas partes y asegúrate de que no se rompe nada.
+> Localiza pruebas fallidas en 40.000 líneas de CI. Cada fallo empieza por FAIL.
 
-`grep` encuentra cada llamada, la edición se hace en línea y la batería de tests dice si algo se
-rompió. Un subagente pagaría un contexto entero por hacer lo que ya hacen dos comandos
-(sección 1).
+Filtra primero. Por ejemplo, `grep -n '^FAIL' run.log` muestra las líneas que coinciden. Contrasta
+el formato con el resumen antes de concluir que no hubo fallos. Si aun así la evidencia desborda
+el contexto y requiere interpretación, considera el caso 4.
 
-```
-Despacho: 0 agentes · en línea
-```
-
-### 2. Una segunda opinión sobre un arreglo que ya pasa
-
-> El arreglo está hecho y los tests pasan. Que otro agente lo revise.
-
-La evidencia existe: el test que fallaba ahora pasa y el diff es lo bastante corto para leerlo.
-Un segundo agente volvería a deducir lo que el test ya demostró (sección 1, salvaguarda 3). Lee el
-diff en línea; si un camino no está cubierto, escribe el test que lo cubra.
-
-```
-Despacho: 0 agentes · en línea (evidencia: el test que fallaba ahora pasa)
+```text
+Despacho: 0 agentes · en la sesión · basta filtrar y contrastar el resumen
 ```
 
-### 3. ¿Por qué está en rojo la CI?
+### 2. Una decisión bloquea el paso siguiente
 
-> La CI está en rojo en mi pull request. Averigua por qué.
+> Escribe las pruebas de conversión. Nadie ha decidido cómo redondear medio céntimo.
 
-El log de un job, de unos cientos de líneas, cabe en el contexto. Léelo en línea y vuelve a
-ejecutar el comando que falla. Delegar solo empieza a tener sentido cuando el log ya no cabe
-(caso 5).
+Aclara la regla en la sesión. Si la especificación no la recoge y le corresponde decidir al
+usuario, pregunta. Si el agente se inventa el resultado esperado, puede dar por bueno el fallo.
 
-```
-Despacho: 0 agentes · en línea
-```
+### 3. Falta permiso para delegar
+
+> Actualiza los tres paquetes. Hazlo tú sin subagentes.
+
+Incluso las tareas independientes se quedan en la sesión. Si se exige delegar y no es posible,
+comunica el bloqueo. Un plan no demuestra que se haya lanzado un agente.
 
 ## Un agente
 
-### 4. Mapear un módulo heredado grande antes de refactorizar
+### 4. Seguir las llamadas de un módulo antiguo
 
-> Antes de tocar la facturación necesito saber cómo viaja el token de sesión por `billing/`
-> (unos 140 ficheros).
+> Averigua por dónde pasa SessionToken en facturación antes de refactorizar.
 
-Más lectura de la que cabe en un contexto, así que un agente. Mapear dependencias dentro de un
-marco que pones tú es analítica acotada: modelo medio. El diseño del refactor se queda en línea;
-es juicio, y necesita el mapa, no los 140 ficheros.
+Supón que el grafo de llamadas sigue desbordando el contexto tras la búsqueda. Un agente de
+solo lectura puede trazar el recorrido mientras la sesión revisa la interfaz pública.
 
-```
-Despacho: 1 agente · 1 medio (mapa de billing/) · en línea: diseño del refactor, código, revisión final · tope: sin bucle
+```text
+Despacho: 1 medio (billing/ solo lectura) · sesión revisa API · explicar cada referencia · sin bucle
 ```
 
-El encargo:
+> - **Objetivo** — localiza dónde se crea, pasa, lee y guarda `SessionToken`.
+> - **Contexto** — empieza en `billing/api/` y la clase de `billing/auth.py`.
+> - **Alcance** — solo lectura en `billing/`. Sin servicios, acciones externas ni más agentes.
+> - **Revisión** — incluye llamadas indirectas y explica los saltos dudosos.
+> - **Entrega** — completo o parcial, cadena de referencias `archivo:línea`, verificaciones y hasta 5 hallazgos.
+> - **Terminado** — da cuenta de cada coincidencia, señala las lagunas y para tras una pasada.
 
-> - **Objetivo:** mapear dónde se crea, se lee, se pasa y se guarda `SessionToken` dentro de
->   `billing/`.
-> - **Contexto:** los puntos de entrada son `billing/api/*.py`; la clase del token está en
->   `billing/auth.py`.
-> - **Restricciones:** solo lectura; no edites ficheros ni arranques servicios.
-> - **Foco de revisión:** cada salto lleva fichero y línea.
-> - **Salida:** un veredicto (mapa completo o no), los saltos como `file:line → file:line`, uno
->   por línea, más como mucho 5 sorpresas.
-> - **Terminado:** cada referencia a `SessionToken` que encuentra `grep` en `billing/` está en el
->   mapa o explicada.
+### 5. Una prueba que no detectaría el fallo
 
-### 5. Recortar un log enorme a los fallos
+> Implementa la conversión acordada y escribe una prueba de regresión independiente.
 
-> La ejecución end-to-end de anoche imprimió 40.000 líneas. ¿Qué tests fallaron y por qué?
+La API y los ejemplos están fijados. La sesión edita `src/convert.js`. Un agente medio edita solo
+`test/convert.test.js`. Una prueba que comprueba únicamente el tipo pasa incluso si la función
+devuelve siempre cero. Exige una cantidad concreta y comprueba que falla con el comportamiento
+anterior en un entorno aislado. Si pasa, descártala. No rebajes la exigencia para que pase.
 
-Demasiado largo para leerlo en línea, y sacar los fallos no pide juicio: un agente pequeño.
-Devuelve cada test que falla con su primera línea de error y la ruta del log. El diagnóstico se
-queda en línea.
+## Varios agentes con entregas distintas
 
-```
-Despacho: 1 agente · 1 pequeño (extraer fallos) · en línea: diagnóstico · tope: sin bucle
-```
+### 6. Dos paquetes y un solo archivo de bloqueo
 
-## Varios agentes, una parcela cada uno
+> Actualiza la web y la consola. Ambas suelen regenerar package-lock.json.
 
-### 6. La misma migración en tres paquetes independientes
+Si los manifiestos se pueden editar por separado, cada agente se ocupa de un único archivo,
+`packages/web/package.json` o `packages/cli/package.json`. Ninguno ejecuta el instalador.
+La sesión concilia las dependencias y regenera `package-lock.json` una sola vez.
 
-> Pasa `packages/web`, `packages/api` y `packages/cli` de `date-lib` v2 a v3 (el codemod está
-> escrito) y después decide qué sustituye al `parseLoose` eliminado.
-
-Los tres paquetes no se importan entre sí: tres parcelas que de verdad corren a la vez. Ejecutar
-un codemod escrito y arreglar lo que rompe dentro de un paquete es analítica acotada, así que cada
-uno lleva el modelo medio. Qué sustituye a `parseLoose` es juicio: en línea, una vez, después de
-los tres informes.
-
-```
-Despacho: 3 agentes · 3 medios (web, api, cli) · en línea: decisión de parseLoose, revisión final · tope: 1 ronda de corrección por paquete
+```text
+Despacho: 2 medios (manifiestos web y cli) · sesión controla archivo común · ambas baterías pasan · tope 1 ronda de corrección
 ```
 
-### 7. «Tres revisores: seguridad, rendimiento, estilo»
+Cambia una condición. Si cada edición reescribe necesariamente el archivo común, un único
+responsable hace los cambios por turnos. También caben dos propuestas de solo lectura si aún
+compensa separar el análisis.
 
-> Revisa este pull request en seguridad, rendimiento y estilo, con tres revisores.
+### 7. Una funcionalidad con pruebas y traducciones
 
-Tres revisores del mismo diff no tienen parcelas distintas; releen las mismas líneas (sección 2,
-salvaguarda 3). Propón un revisor con un checklist que cubra las tres cosas, o la revisión en
-línea si el diff cabe en el contexto. Si el diff es demasiado grande, pártelo por ficheros, no por
-puntos de vista. Si el usuario sigue queriendo tres, lanza tres y dilo en la línea de despacho.
+[Ejemplo de la extensión de Chrome](chrome-extension.es.md). Si hay suficientes cadenas, glosario
+fijo y alguien que revise cada idioma, un agente de pruebas y cuatro traductores pueden avanzar
+en paralelo. Sin esas garantías, conserva las decisiones de traducción en la sesión o busca una revisión cualificada.
 
-```
-Despacho: 0 agentes · en línea (una revisión, checklist de seguridad + rendimiento + estilo)
-```
+## Si algo sale mal
 
-### 8. Una funcionalidad con tests y traducciones
+### 8. Se rompe un marcador
 
-La extensión de Chrome de [`chrome-extension.es.md`](chrome-extension.es.md): diseño, código,
-lint y revisión final en línea; los tests (medio) y cuatro traducciones (pequeño) en paralelo.
+El archivo alemán devuelve `$BETRAG$` en lugar de `$AMOUNT$`. Rechaza el archivo. Si queda una
+ronda de corrección, pasa el error concreto al nivel superior una vez. Cuenta el reintento.
+Al llegar al tope, informa del fallo pendiente y detén la entrega.
 
-```
-Despacho: 5 agentes · 1 medio (tests) · 4 pequeños (traducciones) · en línea: diseño, código, lint + tests, revisión final · tope: 1 ronda de corrección
-```
+### 9. Dos agentes escriben tras agotar el tiempo
 
-## Cuando algo sale mal
+Un agente que edita `messages.json` deja de responder. Agotar el tiempo no demuestra que haya
+dejado de escribir. Confirma que ha parado y revisa los cambios antes de reasignar la ruta.
+Si desconoces su estado, mantén la ruta bloqueada. Conserva los cambios ajenos.
 
-### 9. Un agente pequeño devuelve algo dudoso
+### 10. Solo hay una cifra total de sesión
 
-El traductor de alemán escribe `$BETRAG$` donde `en` tiene `$AMOUNT$`. Su único reintento va al
-modelo medio, con el mismo encargo más el hallazgo; no se vuelve a lanzar en el pequeño
-(salvaguarda 2). Si el medio también falla, el fichero alemán se hace en línea.
-
-### 10. La sesión ya corre el modelo medio
-
-Con Sonnet como modelo de la sesión no hay nada por encima: la analítica acotada y el juicio
-corren los dos en Sonnet, y lo mecánico sigue yendo a Haiku (sección 4). La línea de despacho lo
-dice.
-
-```
-Despacho: 3 agentes · 3 pequeños (traducciones) · en línea en el modelo de la sesión (Sonnet): código, revisión · tope: 1 ronda de corrección
-```
+El cliente muestra 8.000 tokens de sesión sin desglose. Informa de ese consumo solo como total
+de la sesión. El consumo por agente queda **sin medir**. Nunca dividas el total entre los agentes.
 
 ## Nombres de modelo por cliente
 
-Los niveles son la regla; los nombres cambian según el cliente y la versión. Filas contrastadas
-con la documentación de cada fabricante en octubre de 2026. Solo la fila de Claude Code se ha
-probado en este repositorio; las demás están sin probar, así que compruébalas con la versión de tu
-cliente.
+Usa los perfiles ya disponibles en el cliente. Comprueba los ajustes efectivos cuando puedas.
 
-| Cliente | Pequeño (mecánica) | Medio (analítica acotada) | Juicio | Esfuerzo por subagente | Dónde se ve el gasto |
-|---|---|---|---|---|---|
-| Claude Code, herramienta `Agent` | `model: "haiku"` | `model: "sonnet"` | sin `model` ni `effort`: hereda los dos de la sesión si la definición del subagente no fija ninguno; si está fijado `CLAUDE_CODE_SUBAGENT_MODEL`, pasa el alias de la sesión, p. ej. `model: "opus"` | `effort` por llamada (`2.1.292`+), o `effort:` en `.claude/agents/*.md` | recuento de tokens en el resultado de cada subagente; `/usage` |
-| Cursor | subagente en `.cursor/agents/<name>.md` con `model: fast` o el ID de un modelo pequeño | el mismo fichero, el ID de un modelo medio | `model: inherit` | no documentado | panel de uso, por petición |
-| Codex CLI | subagente TOML en `.codex/agents/` con `model` | igual, un modelo medio | sin `model` | `model_reasoning_effort` | sin comprobar |
-| Gemini CLI, GitHub Copilot, OpenCode | definición del subagente con un campo `model` | igual, un modelo medio | sin él, o `inherit` | no documentado | sin comprobar |
-| Sin modelo por subagente | ninguno | ninguno | el de la sesión | ninguno | aplica las secciones 1, 2 y 5 a 7, y escribe «modelo no seleccionable» en la línea de despacho |
+| Cliente | Qué comprobar |
+|---|---|
+| [Codex](https://developers.openai.com/codex/subagents) | Un agente personalizado en `.codex/agents/` puede definir `model` y `model_reasoning_effort`. La skill no crea esos perfiles. |
+| [Claude Code](https://code.claude.com/docs/en/sub-agents) | Comprueba el `model`, el `effort` compatible y los ajustes que prevalecen. Evita prometer control por llamada o herencia. |
+| Ajustes fijos o desconocidos | Indica qué control falta. Reconsidera el reparto, decide en la sesión e informa solo del consumo confirmado. |

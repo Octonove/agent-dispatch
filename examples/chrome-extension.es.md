@@ -1,109 +1,74 @@
-# Ejemplo trabajado: una extensión de Chrome pequeña, despachada
+# Una extensión de Chrome con cinco entregas independientes
 
-Es el ejemplo que usa la skill, paso a paso: qué subtareas se quedan en línea y por qué, cuáles
-se delegan y a qué modelo, qué se le dice a cada agente delegado y qué comprueba la revisión
-final. El número de agentes es el del plan; el gasto en tokens es el que reporte tu cliente en tu
-ejecución. La skill nunca lo rellena por ti.
+> Resalta precios y conviértelos a euros. Añade selector de moneda, pruebas de conversión
+> y traducciones del inglés al español, francés, alemán e italiano.
 
-## El prompt
+Es un plan ilustrativo. Suponemos un catálogo amplio de frases fijas, glosario aprobado,
+modelos disponibles y permiso para delegar. Para diez etiquetas, la sesión podría acabar
+antes de que los ayudantes recibieran el encargo.
 
-> Haz una extensión de Chrome pequeña que resalte los precios de cualquier página y los convierta
-> a euros. Popup con selector de moneda. Interfaz en inglés, traducida a español, francés, alemán
-> e italiano. Tests para la conversión.
+![Reparto ilustrado](../docs/example-chrome-extension.es.png)
 
-## Paso 1 — ¿hay que delegar?
+## Primero, fija las entradas
 
-En parte. Diseño y código son una misma cadena: el código depende del diseño y los dos son
-juicio, así que se quedan en línea en el modelo de la sesión. Cuando el código existe, hay cinco
-partes independientes que pueden correr a la vez: los tests de conversión y las cuatro
-traducciones. Lint y tests son un comando, y lo ejecuta la propia sesión: un comando que
-comprueba algo nunca es razón para delegar.
+La sesión decide la interfaz, implementa la extensión y prepara el catálogo inglés.
+En este ejemplo, la especificación define un importe numérico, un tipo de cambio en euros por
+unidad de origen y un resultado redondeado a céntimos. Para la prueba usamos 0,80 EUR por USD.
+Una moneda desconocida provoca una excepción. Todos leen entradas estables. La sesión revisa
+los cambios existentes antes de asignar rutas.
 
-## Paso 2 — ¿cuántos?
+## Declara el reparto
 
-Cinco, cada uno con su parcela: un fichero de tests y un idioma por traductor. Ni un segundo
-revisor ni un traductor «por si acaso».
+```text
+Despacho: 1 medio (pruebas de conversión) + 4 pequeños (un idioma cada uno) · sesión controla código y revisión · regresión detectada, catálogos coherentes · tope 1 ronda de corrección
+```
 
-## Paso 3 — el reparto, clasificado por tipo
-
-| # | Subtarea | Tipo | Dónde corre | Por qué |
-|---|---|---|---|---|
-| 1 | Diseño: manifest v3, estructura de ficheros, permisos (`activeTab`, `storage`), cómo se pasan el content script y el popup la moneda elegida | juicio | en línea | todas las decisiones posteriores dependen de esto |
-| 2 | Código: content script (encontrar precios, envolverlos), popup (selector, guarda en `chrome.storage`), service worker, `convert.js` | juicio | en línea | código que decide cómo funciona la cosa |
-| 3 | `test/convert.test.js` a partir de la especificación de `convert.js` | analítica acotada | 1 agente | el marco está puesto; corre mientras corren las traducciones |
-| 4–7 | Traducir `_locales/en/messages.json` a ES, FR, DE, IT | mecánica | 4 agentes, uno por idioma | cadenas fijas, resultado fácil de comprobar |
-| 8 | Validar `manifest.json`, pasar `npm run lint` y `npm test` | mecánica | en línea | lo comprueba un comando y la salida es corta |
-| 9 | Revisión final: idiomas completos, permisos coherentes con el código, tests en verde, nada saltado | juicio | en línea | después de esto se entrega |
-
-## Paso 4 — modelo y esfuerzo
-
-| Subtareas | Modelo · esfuerzo | Llamada a `Agent` en Claude Code |
+| Responsable | Único archivo que puede escribir | Esfuerzo previsto |
 |---|---|---|
-| 1, 2, 8, 9 | modelo de la sesión, en línea | ninguna |
-| 3 | medio · medio | `model: "sonnet"`, `effort: "medium"` |
-| 4–7 | pequeño · bajo | `model: "haiku"`, `effort: "low"` |
+| Pruebas | `test/convert.test.js` | medio |
+| Español | `_locales/es/messages.json` | bajo |
+| Francés | `_locales/fr/messages.json` | bajo |
+| Alemán | `_locales/de/messages.json` | bajo |
+| Italiano | `_locales/it/messages.json` | bajo |
 
-## Paso 5 — salvaguardas y tope
+## Encargo para cada traductor
 
-- Una ronda de corrección tras la revisión final. Un hallazgo que siga abierto después se aparca
-  como deuda o se rechaza con motivo; no se abre una segunda ronda.
-- Un traductor que rompe un marcador recibe su único reintento en el modelo medio, no otra pasada
-  en el pequeño. Si también falla, ese idioma se hace en línea.
+Sustituye idioma y ruta por los asignados. Incluye estos límites en **cada** encargo,
+también en el de pruebas. Prohibido cambiar dependencias, formatear el proyecto entero,
+subdelegar, publicar o hacer llamadas externas. Para si hay ediciones ajenas en tu ruta.
+Haz una pasada y devuelve el resultado a la sesión.
 
-## Paso 6 — la declaración, antes de lanzar
+> - **Objetivo** — preparar el catálogo francés.
+> - **Entradas** — `_locales/en/messages.json` y el glosario francés aprobado que acompaña al encargo.
+> - **Escritura** — solo `_locales/fr/messages.json`. Edita únicamente los valores de los mensajes.
+> - **Revisión** — conserva claves y número de marcadores. Nunca traduzcas `$AMOUNT$`.
+> - **Entrega** — hecho o bloqueado, ruta, verificaciones y hasta 5 entradas dudosas.
+> - **Terminado** — JSON válido, misma estructura y glosario respetado. Señala las traducciones que falten.
 
-```
-Despacho: 5 agentes · 1 medio (tests) · 4 pequeños (traducciones) · en línea: diseño, código, lint + tests, revisión final · tope: 1 ronda de corrección
-```
+## Encargo para quien escribe las pruebas
 
-## Qué se le dice a cada agente delegado
+> - **Objetivo** — prueba `convert(amount, from, to, rates)` de `src/convert.js`.
+> - **Entradas** — los tipos son euros por unidad. Con `{USD: 0.80, EUR: 1}`, 10 USD dan 8 EUR.
+> - **Escritura** — solo `test/convert.test.js`. Conserva el código fuente y la configuración de pruebas.
+> - **Revisión** — cubre cero, redondeo (1,23 USD dan 0,98 EUR) y excepción por moneda desconocida.
+> - **Entrega** — veredicto, ruta, comprobaciones realizadas, casos y hasta 5 fallos con número de línea.
+> - **Terminado** — el ejecutor detecta el archivo y se comprueban resultados exactos. Informa de los fallos.
 
-Cada subagente arranca con el contexto vacío. Su encargo lleva las seis cosas que pide la skill:
-objetivo, contexto, restricciones, foco de revisión, salida y criterio de terminado.
+## Pruebas de aceptación en la sesión
 
-**Traductor (pequeño, ×4; se muestra el francés)**
+1. Contrasta cada cambio con la ruta asignada. Rechaza escrituras fuera de alcance y resuelve conflictos antes de integrar.
+2. Ejecuta la prueba nueva contra una copia aislada defectuosa que devuelva el importe original.
+   El caso de 10 USD debe fallar al devolver 10 en lugar de 8. Confirma que pasa con la implementación real.
+3. Valida cada catálogo. Compara claves y número de marcadores por mensaje. Revisa también la redacción.
+4. Contrasta los permisos del manifiesto con las llamadas reales, ejecuta `npm run lint` y `npm test`
+   y confirma qué pruebas se ejecutaron. Si se rompió un marcador, admite un reintento específico un nivel más arriba dentro del tope.
 
-> - **Objetivo:** traduce los valores de `_locales/en/messages.json` al francés.
-> - **Contexto:** cadenas de la interfaz de una extensión de Chrome; el código las lee por clave, y
->   los marcadores como `$AMOUNT$` se rellenan al ejecutar.
-> - **Restricciones:** no cambies claves, marcadores ni la forma del JSON; escribe solo
->   `_locales/fr/messages.json`.
-> - **Foco de revisión:** quien revise comparará el conjunto de claves y los marcadores con `en`.
-> - **Salida:** un veredicto (hecho o bloqueado), la ruta escrita, el número de claves y como
->   mucho 5 cadenas de las que no estés seguro.
-> - **Terminado:** el fichero parsea como JSON y tiene exactamente las claves de `en`.
+## Cierre de la ejecución
 
-**Tests desde la especificación (medio)**
+Para una ejecución hipotética con cinco encargos resueltos y sin datos de consumo, un posible cierre sería
 
-> - **Objetivo:** escribe `test/convert.test.js` para `src/convert.js`.
-> - **Contexto:** `convert(amount, from, to, rates)`. Los importes pueden llevar separador de miles
->   y coma o punto decimal; el resultado se redondea a 2 decimales; una moneda desconocida lanza
->   error.
-> - **Restricciones:** no edites `src/` ni añadas dependencias.
-> - **Foco de revisión:** un test por regla más dos casos límite; ningún test que solo repita el
->   código.
-> - **Salida:** un veredicto (todo pasa, o cuántos fallan), la ruta y la lista de casos, uno por
->   línea; como mucho 5 tests que fallan, con fichero y línea.
-> - **Terminado:** `npm test` ejecuta el fichero; los tests que fallen se reportan, no se arreglan.
-
-## Paso 7 — la revisión final, en línea
-
-Cada clave de `_locales/en/messages.json` existe en `es`, `fr`, `de` e `it` con los mismos
-marcadores; cada permiso de `manifest.json` lo usa el código y nada de lo que llama el código se
-queda sin permiso; los tests que se pasaron son los de `test/`; nada se saltó. El resultado es un
-veredicto (pasa o no pasa), como mucho 5 hallazgos con fichero y línea, y una acción siguiente.
-Aquí se verifica, una vez y por alguien que distingue una clave que falta de una mala traducción,
-el trabajo de los cinco agentes.
-
-## Después de la ejecución — medir
-
-Reporta el gasto por nivel tal como lo devuelva el cliente. En Claude Code, el resultado de cada
-subagente trae su recuento de tokens, y `/usage` muestra el uso por modelo. Si no hay cifra,
-escribe «sin medir»:
-
-```
-Gasto: 1 medio · 4 pequeños — tokens tal como los reporta el cliente, o «sin medir»
+```text
+5 lanzados · 0 reintentos · regresión detectada · 4 catálogos revisados · lint y pruebas superados · consumo sin medir
 ```
 
-El plan no promete ningún ahorro. La línea de después de la ejecución es la única cifra que
-cuenta.
+Si falta alguna verificación, indícala y deja el resultado pendiente. [Más casos de fallo](decisions.es.md).
