@@ -2,7 +2,7 @@
 
 [![MIT](https://img.shields.io/github/license/Octonove/agent-dispatch)](LICENSE)
 [![checks](https://github.com/Octonove/agent-dispatch/actions/workflows/checks.yml/badge.svg)](https://github.com/Octonove/agent-dispatch/actions/workflows/checks.yml)
-[Español](README.es.md) · [Install](#install) · [Read the skill](skills/agent-dispatch/SKILL.md) · [Examples](examples/decisions.md) · [Try the examples on Invokard](https://invokard.com/tools/agent-dispatch)
+[Español](README.es.md) · [Install](#install) · [Read the skill](skills/agent-dispatch/SKILL.md) · [Examples](examples/decisions.md) · [Try the examples on Nomteck](https://nomteck.com/tools/agent-dispatch)
 
 **Should you launch any subagents at all?** Agent Dispatch is a free skill for Codex and
 Claude Code. It starts at zero, checks which tasks can run together and gives each writer
@@ -112,7 +112,7 @@ CI also runs `claude plugin validate .` and `claude plugin validate es`. The
 
 ## Related
 
-- [Invokard](https://invokard.com/invokard) — The Orchestrator includes a delegation rule alongside specialist selection.
+- [Invokard](https://invokard.com/) — The Orchestrator includes a delegation rule alongside specialist selection.
 - [CRBRO](https://github.com/Octonove/crbro-memory) — local memory for comparing results across sessions.
 
 ## Support Agent Dispatch
